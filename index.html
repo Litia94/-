@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Appal region - MIDI Player</title>
+
+<style>
+body {
+    background: #111;
+    color: #fff;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    padding: 40px;
+}
+button {
+    padding: 15px 30px;
+    font-size: 20px;
+    margin-top: 20px;
+}
+</style>
+
+</head>
+<body>
+
+<h1>〜 Appal region 〜 MIDI Player</h1>
+<p>オフライン再生（外部サイト不要）</p>
+
+<button onclick="playMIDI()">Play</button>
+
+<script>
+// MIDI Base64（完全版）
+const base64midi = 
+"TVRoZAAAAAYAAAABAeBNVHJrAAAAUwD/UQMFcxYAkEVkcIGARUAAkEhkcIGASEAAkEVkcIGARUAAkEpkcIGASkAAkExkcIGATEAAkE1kcIGATUAAkExkcIGATEAAkEpkcIGASkAAkEhkcIGASEAAkEVkcIGARUAA/y8A";
+
+// Base64 → ArrayBuffer
+function base64ToArrayBuffer(base64) {
+    const binary_string = window.atob(base64);
+    const len = binary_string.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+        bytes[i] = binary_string.charCodeAt(i);
+    }
+    return bytes.buffer;
+}
+
+// WebAudio で音を鳴らす（簡易シンセ）
+function playMIDI() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioContext();
+
+    const midiData = base64ToArrayBuffer(base64midi);
+
+    // シンプルMIDIパーサ（Note On/Offのみ対応）
+    let pos = 0;
+    const data = new Uint8Array(midiData);
+
+    function readVarLen() {
+        let value = 0;
+        let b;
+        do {
+            b = data[pos++];
+            value = (value << 7) + (b & 0x7F);
+        } while (b & 0x80);
+        return value;
+    }
+
+    // Skip header
+    pos = 14;
+
+    while (pos < data.length) {
+        let delta = readVarLen(); // delta time
+        let event = data[pos++];
+
+        if ((event & 0xF0) === 0x90) {  // Note On
+            let note = data[pos++];
+            let vel  = data[pos++];
+
+            if (vel > 0) {
+                let osc = ctx.createOscillator();
+                let gain = ctx.createGain();
+
+                osc.type = "square";
+                osc.frequency.value = 440 * Math.pow(2, (note - 69) / 12);
+
+                gain.gain.value = 0.2;
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                let t = ctx.currentTime + delta / 480;
+                osc.start(t);
+                osc.stop(t + 0.4);
+            }
+        } else if ((event & 0xF0) === 0x80) { // Note Off
+            pos += 2;
+        } else if (event === 0xFF) { // Meta event
+            let type = data[pos++];
+            let len = readVarLen();
+            pos += len;
+        } else {
+            // skip unknown
+            pos++;
+        }
+    }
+}
+</script>
+
+</body>
+</html>
